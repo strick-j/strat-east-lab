@@ -1,4 +1,17 @@
 # ===========================
+# AWS Variables
+# ===========================
+variable "aws_region" {
+  description = "AWS region for remote state backend"
+  type        = string
+}
+
+variable "statefile_bucket_name" {
+  description = "Name of the S3 bucket storing Terraform state files"
+  type        = string
+}
+
+# ===========================
 # Identity User Variables
 # ===========================
 variable "users" {
