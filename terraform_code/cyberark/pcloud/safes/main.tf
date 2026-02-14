@@ -5,8 +5,8 @@ resource "idsec_pcloud_safe" "safes" {
   for_each                 = { for safe_purpose in var.safe_purpose : "SAFE-${format("%02d", index(var.safe_purpose, safe_purpose) + 1)}" => safe_purpose }
   safe_name                = (join("-", [var.safe_prefix, each.value.short_name, each.value.scope, each.value.type]))
   description              = each.value.description
-  managing_cpm             = var.managing_cpm
   number_of_days_retention = each.value.retention_days
+
 }
 
 # =====================================================================
@@ -29,6 +29,10 @@ resource "idsec_pcloud_safe_member" "sia_ephemeral_mapping" {
   member_name    = data.idsec_identity_role.sia_ephemeral_role.role_name
   member_type    = "Role"
   permission_set = "read_only"
+
+  lifecycle {
+    ignore_changes = [member_type]
+  }
 }
 
 resource "idsec_pcloud_safe_member" "safe_access_mapping" {
@@ -37,6 +41,10 @@ resource "idsec_pcloud_safe_member" "safe_access_mapping" {
   member_name    = data.idsec_identity_role.sia_access_role.role_name
   member_type    = "Role"
   permission_set = "connect_only"
+
+  lifecycle {
+    ignore_changes = [member_type]
+  }
 }
 
 resource "idsec_pcloud_safe_member" "safe_admin_mapping" {
@@ -45,6 +53,10 @@ resource "idsec_pcloud_safe_member" "safe_admin_mapping" {
   member_name    = data.terraform_remote_state.identity_roles.outputs.safe_admin_role_name
   member_type    = "Role"
   permission_set = "full"
+
+  lifecycle {
+    ignore_changes = [member_type]
+  }
 
   depends_on = [data.terraform_remote_state.identity_roles]
 }
@@ -57,7 +69,7 @@ data "terraform_remote_state" "identity_roles" {
   config = {
     region = var.aws_region
     bucket = var.statefile_bucket_name
-    key    = "terraform/identity_roles.tfstate"
+    key    = "terraform/cyberark/identity/roles/terraform.tfstate"
   }
 }
 
@@ -112,6 +124,10 @@ resource "idsec_pcloud_safe_member" "user_role_mappings" {
   member_type    = "Role"
   permission_set = "connect_only"
 
+  lifecycle {
+    ignore_changes = [member_type]
+  }
+
   depends_on = [data.terraform_remote_state.identity_roles]
 }
 
@@ -125,6 +141,32 @@ resource "idsec_pcloud_safe_member" "admin_role_mappings" {
   member_name    = each.value.role_name
   member_type    = "Role"
   permission_set = "full"
+
+  lifecycle {
+    ignore_changes = [member_type]
+  }
+
+  depends_on = [data.terraform_remote_state.identity_roles]
+}
+
+# =====================================================================
+# Safe for default PEM / Password storage - Mapped to Safe Admin Role
+# =====================================================================
+resource "idsec_pcloud_safe" "default_credentials_safe" {
+  safe_name                = "${var.safe_prefix}-DEF-CREDS"
+  description              = "Safe for storing default credentials for ${var.alias} project"
+  number_of_days_retention = 0
+}
+
+resource "idsec_pcloud_safe_member" "default_creds_safe_admin_mapping" {
+  safe_id        = idsec_pcloud_safe.default_credentials_safe.safe_id
+  member_name    = data.terraform_remote_state.identity_roles.outputs.safe_admin_role_name
+  member_type    = "Role"
+  permission_set = "full"
+
+  lifecycle {
+    ignore_changes = [member_type]
+  }
 
   depends_on = [data.terraform_remote_state.identity_roles]
 }
