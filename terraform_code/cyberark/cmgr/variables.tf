@@ -21,6 +21,11 @@ variable "alias" {
   type        = string
 }
 
+variable "lab_domain" {
+  description = "The lab domain name (e.g., 'papaya.lab') for FQDN_SUFFIX pool identifier"
+  type        = string
+}
+
 # ===========================
 # Conjur Variables
 # ===========================
