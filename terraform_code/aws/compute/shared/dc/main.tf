@@ -51,7 +51,6 @@ resource "aws_instance" "windows_domain_controller" {
   subnet_id                   = data.terraform_remote_state.aws_networking.outputs.private_subnet_id_a
   key_name                    = data.terraform_remote_state.aws_security.outputs.key_pair_name
   iam_instance_profile        = data.terraform_remote_state.aws_security.outputs.ec2_asm_instance_profile_name
-  associate_public_ip_address = false
   private_ip                  = data.terraform_remote_state.aws_networking.outputs.dns_server_ip
   vpc_security_group_ids = [
     data.terraform_remote_state.aws_security.outputs.rdp_internal_flat_sg_id,
@@ -70,6 +69,17 @@ resource "aws_instance" "windows_domain_controller" {
     http_tokens   = "required"
   }
 
+  user_data = templatefile("${path.module}/scripts/userdata-phase-a.ps1", {
+    domain_name        = var.domain_name
+    netbios_name       = var.netbios_name
+    hostname           = "DC01"
+    conjur_url         = var.conjur_url          
+    conjur_account     = var.conjur_account
+    conjur_authn_id    = var.conjur_authn_id
+    conjur_secret_path = var.conjur_secret_path
+    aws_region         = var.aws_region
+  })
+  
   tags = {
     Name                 = "${lower(var.alias)}-windows-domain-controller"
     Environment          = var.alias

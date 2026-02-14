@@ -33,3 +33,32 @@ variable "instance_type" {
   type        = string
 }
 
+# ===========================
+# Windows Domain Controller Variables
+# ===========================
+variable "domain_name" {
+  description = "The fully qualified domain name (FQDN) for the Windows domain (e.g., 'corp.example.com')"
+  type        = string
+}
+variable "netbios_name" {
+  description = "The NetBIOS name for the Windows domain (e.g., 'CORP')"
+  type        = string
+}
+variable "conjur_url" {
+  description = "The URL for the Conjur instance (e.g., 'https://myorg.secretsmgr.cyberark.cloud/api')"
+  type        = string
+}
+variable "conjur_account" {
+  description = "The Conjur account name (e.g., 'conjur')"
+  type        = string
+}
+variable "conjur_authn_id" {
+  description = "The Conjur authentication ID for AWS IAM (e.g., 'prod-aws-iam')"
+  type        = string
+}
+variable "conjur_secret_path" {
+  description = "The Conjur variable path for the DSRM password (e.g., 'infrastructure/dc/dsrm-password')"
+  type        = string
+}
+
+
