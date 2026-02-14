@@ -7,7 +7,7 @@ terraform {
     }
     idsec = {
       source  = "cyberark/idsec"
-      version = "~> 0.1.12"
+      version = "~> 0.1.14"
     }
     conjur = {
       source  = "cyberark/conjur"
