@@ -58,6 +58,9 @@ backend-config.hcl
 
 #log files
 *.log
+
+#OS files
+.DS_Store
 .claude/settings.local.json
 .claude/settings.local.json
 terraform_code/cyberark/terraform.log
