@@ -87,7 +87,10 @@ resource "aws_instance" "windows_sia_target" {
 
   tags = {
     Name                 = "${lower(var.alias)}-windows-sia-target-1"
-    Environment          = var.alias
+    Environment          = "Dev"
+    Project              = var.alias
+    OS                   = "Windows"
+    ManagedBy            = "Terraform"
     Owner                = var.asset_owner_name
     CA_iScheduler        = var.iScheduler
     CA_iSchedulerControl = "yes"

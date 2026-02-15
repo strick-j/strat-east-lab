@@ -61,6 +61,9 @@ resource "aws_instance" "ubuntu_sia_target" {
   tags = {
     Name                 = "${lower(var.alias)}-ubuntu-sia-target-1"
     Project              = var.alias
+    Environment          = "Dev"
+    ManagedBy            = "Terraform"
+    OS                   = "Ubuntu"
     I_Owner              = var.asset_owner_name
     I_Purpose            = "${var.alias} Lab Linux SIA Target"
     CA_iScheduler        = var.iScheduler
