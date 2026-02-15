@@ -1,0 +1,189 @@
+name: PR Comment - Terraform Summary
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'terraform_code/**'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-summary:
+    name: PR Validation Summary
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+
+      - name: Cache TFLint Plugins
+        uses: actions/cache@v4
+        with:
+          path: ~/.tflint.d/plugins
+          key: tflint-plugins-${{ hashFiles('terraform_code/.tflint.hcl') }}
+          restore-keys: |
+            tflint-plugins-
+
+      - name: Identify Changed Modules
+        id: changes
+        run: |
+          # Get list of changed .tf files in this PR
+          changed_files=$(gh pr diff ${{ github.event.pull_request.number }} --name-only | grep '\.tf$' | grep '^terraform_code/' || true)
+
+          if [ -z "$changed_files" ]; then
+            echo "modules=" >> "$GITHUB_OUTPUT"
+            echo "No Terraform files changed."
+            exit 0
+          fi
+
+          # Extract unique module directories
+          modules=$(echo "$changed_files" | xargs -I{} dirname {} | sort -u)
+          echo "modules<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$modules" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+          echo "Changed modules:"
+          echo "$modules"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Run Validation on Changed Modules
+        if: steps.changes.outputs.modules != ''
+        id: validate
+        run: |
+          report=""
+          overall_status="success"
+
+          while IFS= read -r module; do
+            [ -z "$module" ] && continue
+            short_name="${module#terraform_code/}"
+            status_icon="✅"
+
+            # Format check
+            if ! terraform fmt -check -diff "$module" > /dev/null 2>&1; then
+              fmt_result="❌ Needs formatting"
+              overall_status="failure"
+              status_icon="❌"
+            else
+              fmt_result="✅ Passed"
+            fi
+
+            # Init + Validate
+            if terraform -chdir="$module" init -backend=false -input=false > /dev/null 2>&1; then
+              if terraform -chdir="$module" validate > /dev/null 2>&1; then
+                validate_result="✅ Valid"
+              else
+                validate_result="❌ Invalid"
+                overall_status="failure"
+                status_icon="❌"
+              fi
+            else
+              validate_result="⚠️ Init failed"
+              overall_status="failure"
+              status_icon="❌"
+            fi
+
+            report="${report}| ${status_icon} \`${short_name}\` | ${fmt_result} | ${validate_result} |"$'\n'
+          done <<< "${{ steps.changes.outputs.modules }}"
+
+          echo "report<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$report" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+          echo "status=${overall_status}" >> "$GITHUB_OUTPUT"
+
+      - name: Run TFLint on Changed Modules
+        if: steps.changes.outputs.modules != ''
+        id: tflint
+        run: |
+          tflint --init
+          lint_report=""
+
+          while IFS= read -r module; do
+            [ -z "$module" ] && continue
+            short_name="${module#terraform_code/}"
+
+            output=$(tflint --chdir="$module" --format compact 2>&1 || true)
+            if [ -z "$output" ]; then
+              lint_report="${lint_report}| \`${short_name}\` | ✅ No issues |"$'\n'
+            else
+              issue_count=$(echo "$output" | wc -l)
+              lint_report="${lint_report}| \`${short_name}\` | ⚠️ ${issue_count} issue(s) |"$'\n'
+            fi
+          done <<< "${{ steps.changes.outputs.modules }}"
+
+          echo "report<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$lint_report" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+        working-directory: terraform_code
+
+      - name: Post PR Comment
+        if: steps.changes.outputs.modules != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const validate = `${{ steps.validate.outputs.report }}`;
+            const lint = `${{ steps.tflint.outputs.report }}`;
+            const status = `${{ steps.validate.outputs.status }}`;
+
+            const statusBadge = status === 'success'
+              ? '### ✅ All Terraform checks passed'
+              : '### ❌ Some Terraform checks failed';
+
+            const body = `## Terraform Validation Report
+
+            ${statusBadge}
+
+            #### Module Validation
+            | Module | Format | Validate |
+            |--------|--------|----------|
+            ${validate}
+
+            #### TFLint Results
+            | Module | Status |
+            |--------|--------|
+            ${lint}
+
+            ---
+            *Triggered by commit ${context.sha.substring(0, 7)}*`;
+
+            // Find existing comment
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+
+            const botComment = comments.find(c =>
+              c.user.type === 'Bot' && c.body.includes('Terraform Validation Report')
+            );
+
+            const commentBody = body.split('\n').map(l => l.trim()).join('\n');
+
+            if (botComment) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: commentBody,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: commentBody,
+              });
+            }

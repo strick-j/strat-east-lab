@@ -7,12 +7,20 @@ on:
     paths:
       - 'terraform_code/**'
       - '.github/workflows/terraform-ci.yml'
+      - '.tflint.hcl'
   pull_request:
     branches:
       - main
     paths:
       - 'terraform_code/**'
       - '.github/workflows/terraform-ci.yml'
+      - '.tflint.hcl'
+  workflow_dispatch:
+
+# Cancel in-progress runs for the same branch/PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -30,7 +38,15 @@ jobs:
         uses: hashicorp/setup-terraform@v3
 
       - name: Terraform Format Check
-        run: terraform fmt -check -recursive -diff
+        id: fmt
+        run: |
+          if ! terraform fmt -check -recursive -diff 2>&1 | tee /tmp/fmt-output.txt; then
+            echo "status=failure" >> "$GITHUB_OUTPUT"
+            echo ""
+            echo "Run 'terraform fmt -recursive' locally to fix formatting."
+            exit 1
+          fi
+          echo "status=success" >> "$GITHUB_OUTPUT"
         working-directory: terraform_code
 
   tflint:
@@ -42,6 +58,14 @@ jobs:
 
       - name: Setup TFLint
         uses: terraform-linters/setup-tflint@v4
+
+      - name: Cache TFLint Plugins
+        uses: actions/cache@v4
+        with:
+          path: ~/.tflint.d/plugins
+          key: tflint-plugins-${{ hashFiles('terraform_code/.tflint.hcl') }}
+          restore-keys: |
+            tflint-plugins-
 
       - name: Initialize TFLint
         run: tflint --init
@@ -61,12 +85,24 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
 
+      - name: Cache Terraform Providers
+        uses: actions/cache@v4
+        with:
+          path: |
+            terraform_code/**/.terraform/providers
+          key: tf-providers-${{ hashFiles('terraform_code/**/.terraform.lock.hcl') }}
+          restore-keys: |
+            tf-providers-
+
       - name: Validate All Modules
         run: |
           exit_code=0
+          pass=0
+          fail=0
 
           # Find all directories containing .tf files (excluding .terraform caches)
           modules=$(find . -name '*.tf' -not -path '*/.terraform/*' -exec dirname {} \; | sort -u)
+          total=$(echo "$modules" | wc -l)
 
           for module in $modules; do
             echo "::group::Validating ${module}"
@@ -75,6 +111,7 @@ jobs:
             if ! terraform -chdir="${module}" init -backend=false -input=false 2>&1; then
               echo "::error file=${module}::terraform init failed for ${module}"
               exit_code=1
+              fail=$((fail + 1))
               echo "::endgroup::"
               continue
             fi
@@ -83,10 +120,19 @@ jobs:
             if ! terraform -chdir="${module}" validate 2>&1; then
               echo "::error file=${module}::terraform validate failed for ${module}"
               exit_code=1
+              fail=$((fail + 1))
+            else
+              pass=$((pass + 1))
             fi
 
             echo "::endgroup::"
           done
+
+          echo ""
+          echo "=== Validation Summary ==="
+          echo "Total modules: ${total}"
+          echo "Passed: ${pass}"
+          echo "Failed: ${fail}"
 
           exit $exit_code
         working-directory: terraform_code
@@ -106,3 +152,31 @@ jobs:
           quiet: true
           soft_fail: true
           output_format: github_failed_only
+
+  # Gate job that requires all checks to pass before a PR can merge
+  ci-status:
+    name: CI Status
+    if: always()
+    needs: [terraform-fmt, tflint, terraform-validate, checkov]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check CI Results
+        run: |
+          echo "## CI Results Summary"
+          echo ""
+          echo "| Check | Status |"
+          echo "|-------|--------|"
+          echo "| Terraform Format | ${{ needs.terraform-fmt.result }} |"
+          echo "| TFLint | ${{ needs.tflint.result }} |"
+          echo "| Terraform Validate | ${{ needs.terraform-validate.result }} |"
+          echo "| Checkov Security Scan | ${{ needs.checkov.result }} |"
+          echo ""
+
+          if [[ "${{ needs.terraform-fmt.result }}" == "failure" || \
+                "${{ needs.tflint.result }}" == "failure" || \
+                "${{ needs.terraform-validate.result }}" == "failure" ]]; then
+            echo "::error::One or more required CI checks failed."
+            exit 1
+          fi
+
+          echo "All required checks passed."
