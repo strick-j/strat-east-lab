@@ -12,6 +12,13 @@ resource "aws_s3_bucket" "secure_bucket" {
   }
 }
 
+resource "aws_s3_bucket_versioning" "secure_bucket_versioning" {
+  bucket = aws_s3_bucket.secure_bucket.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_public_access_block" "block_public" {
   bucket                  = aws_s3_bucket.secure_bucket.id
   block_public_acls       = true
